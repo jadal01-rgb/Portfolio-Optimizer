@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{color-scheme:light}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>Portfolio Optimizer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+/* Layout: a two-pane workbench. Inputs on the left, the frontier chart and results on the right; stacks on phones. */
+:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --ink: #17202b;
+  --muted: #5b6677;
+  --line: #dde2ea;
+  --field: #f8f9fb;
+  --accent: #2f5d9e;
+  --accent-soft: #e4ecf7;
+  --good: #1d7f55;
+  --warn: #c2412d;
+  --amber: #a86a12;
+  --neg: #b4472f;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f141b; --surface: #161d27; --ink: #e6ebf2; --muted: #98a3b3; --line: #2a3442;
+    --field: #111821; --accent: #79a3e6; --accent-soft: #1d2a3d; --good: #4cc48f; --warn: #ef7a66;
+    --amber: #e3ab4f; --neg: #ef8a70; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f141b; --surface: #161d27; --ink: #e6ebf2; --muted: #98a3b3; --line: #2a3442;
+  --field: #111821; --accent: #79a3e6; --accent-soft: #1d2a3d; --good: #4cc48f; --warn: #ef7a66;
+  --amber: #e3ab4f; --neg: #ef8a70; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 14px; line-height: 1.5;
+  padding-block: 24px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1240px; margin: 0 auto; display: grid; gap: 20px; }
+header h1 { font-size: 1.55rem; font-weight: 600; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+header p { margin: 4px 0 0; color: var(--muted); max-width: 70ch; }
+.layout { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 920px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: grid; gap: 14px; min-width: 0; }
+.panel h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0; font-weight: 600; }
+.stack { display: grid; gap: 20px; min-width: 0; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+button, .filebtn {
+  font: inherit; font-size: 0.85rem; border: 1px solid var(--line); background: var(--field); color: var(--ink);
+  padding: 6px 11px; border-radius: 6px; cursor: pointer;
+}
+button:hover, .filebtn:hover { border-color: var(--accent); }
+button:focus-visible, input:focus-visible, .filebtn:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.primary { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.filebtn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.filebtn { position: relative; display: inline-flex; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th { font-size: 0.72rem; font-weight: 600; color: var(--muted); text-align: left; padding: 4px 6px; white-space: nowrap; }
+td { padding: 3px 4px; }
+input[type="text"], input[type="number"] {
+  font: inherit; font-family: var(--font-mono); font-size: 0.85rem; width: 100%; min-width: 0;
+  background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: 5px; padding: 5px 6px;
+}
+input.name { font-family: var(--font-body); }
+input.bad { border-color: var(--warn); }
+.unit { position: relative; }
+.unit input { padding-right: 20px; }
+.unit::after { content: "%"; position: absolute; right: 7px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 0.8rem; pointer-events: none; }
+.x { border: none; background: none; color: var(--muted); padding: 2px 6px; font-size: 1rem; }
+.x:hover { color: var(--warn); }
+.corr td { text-align: center; }
+.corr td.mirror, .corr td.diag { font-family: var(--font-mono); font-size: 0.8rem; color: var(--muted); }
+.corr th.rowh { text-align: right; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+.corr input { width: 66px; text-align: center; }
+#assets td:first-child { width: 42%; }
+.gsheet { display: grid; gap: 8px; }
+.gsrow { display: flex; gap: 8px; }
+.gsrow input { flex: 1; font-family: var(--font-body); }
+#gs-status.live { color: var(--good); }
+#gs-status.err { color: var(--warn); }
+.addform { display: grid; gap: 10px; border: 1px dashed var(--line); border-radius: 8px; padding: 12px; background: var(--field); }
+.addform input[type="text"] { background: var(--surface); }
+.addgrid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.addgrid label, .newcorr label { display: grid; gap: 4px; font-size: 0.78rem; color: var(--muted); min-width: 0; }
+.newcorr { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.newcorr-title { font-size: 0.78rem; color: var(--muted); margin: 0 0 6px; }
+@media (max-width: 420px) { .addgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .addgrid label:first-child { grid-column: 1 / -1; } }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fields label { display: grid; gap: 4px; font-size: 0.8rem; color: var(--muted); }
+.check { display: flex; gap: 8px; align-items: center; font-size: 0.88rem; }
+.hint { font-size: 0.8rem; color: var(--muted); margin: 0; }
+.status { font-size: 0.85rem; color: var(--warn); margin: 0; }
+.status:empty { display: none; }
+.info { font-size: 0.85rem; color: var(--good); margin: 0; }
+.info:empty { display: none; }
+.fmt td, .fmt th { text-align: left; font-size: 0.78rem; }
+#template-text { width: 100%; font-family: var(--font-mono); font-size: 0.78rem; background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+.chart svg { width: 100%; height: auto; display: block; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.8rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.sw.line { border-radius: 0; height: 2px; width: 16px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: grid; gap: 10px; background: var(--surface); min-width: 0; }
+.card .tag { display: inline-flex; align-items: center; gap: 7px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.card .big { display: flex; gap: 16px; flex-wrap: wrap; }
+.card .big div { display: grid; }
+.card .big b { font-family: var(--font-mono); font-size: 1.15rem; font-weight: 500; }
+.card .big small { color: var(--muted); font-size: 0.72rem; }
+.card p { margin: 0; font-size: 0.82rem; color: var(--muted); }
+.bars { display: grid; gap: 5px; }
+.bar { display: grid; grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr) 4.2rem; gap: 8px; align-items: center; font-size: 0.8rem; }
+.bar .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .tr { position: relative; height: 10px; background: var(--field); border-radius: 2px; }
+.bar .fill { position: absolute; top: 0; bottom: 0; background: var(--accent); border-radius: 2px; }
+.bar .fill.neg { background: var(--neg); }
+.bar .zero { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--muted); }
+.bar .val { font-family: var(--font-mono); text-align: right; }
+.bar .val.neg { color: var(--neg); }
+.data td, .data th { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line); font-family: var(--font-mono); font-size: 0.82rem; white-space: nowrap; }
+.data th { font-family: var(--font-body); }
+.data td.neg { color: var(--neg); }
+.data tr.hl td { background: var(--accent-soft); }
+details { font-size: 0.85rem; }
+details summary { cursor: pointer; color: var(--accent); font-weight: 500; }
+details .f { font-family: var(--font-mono); font-size: 0.8rem; background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 10px; margin: 8px 0 0; overflow-x: auto; white-space: pre; }
+svg text { font-family: var(--font-body); font-size: 11px; fill: var(--muted); }
+svg .lbl { fill: var(--ink); font-size: 11.5px; }
+svg .grid { stroke: var(--line); stroke-width: 1; }
+svg .axis { stroke: var(--muted); stroke-width: 1; }
+svg .eff { stroke: var(--accent); stroke-width: 2.5; fill: none; }
+svg .ineff { stroke: var(--accent); stroke-width: 1.5; fill: none; stroke-dasharray: 4 4; opacity: 0.7; }
+svg .cml { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 5; fill: none; }
+svg .asset { fill: var(--ink); }
+svg .mv { fill: var(--warn); }
+svg .tg { fill: var(--good); }
+svg .tp { fill: none; stroke: var(--amber); stroke-width: 2.5; }
+svg .rfpt { fill: var(--muted); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Portfolio Optimizer</h1>
+    <p>Enter expected returns, volatilities and correlations for any number of assets. The page finds the lowest-volatility portfolio, the best portfolio (highest Sharpe ratio) and the efficient frontier, using the Lecture 13 formulas.</p>
+  </header>
+
+  <div class="layout">
+    <section class="panel" aria-label="Inputs">
+      <div class="row">
+        <h2 style="flex-basis:100%">Load</h2>
+        <button type="button" id="ex-intel">Intel &amp; Coca-Cola</button>
+        <button type="button" id="ex-endow">Stanford endowment</button>
+        <label class="filebtn" for="file">Upload .csv or .xlsx<input type="file" id="file" accept=".csv,.tsv,.txt,.xlsx,.xls,.xlsm"></label>
+      </div>
+
+      <form class="gsheet" id="gs-form" novalidate>
+        <h2>Live Google Sheet</h2>
+        <label for="gs-url" class="hint">Paste the sheet's link. In Google Sheets, set Share to "Anyone with the link can view", and keep the stocks and correlations on the tab the link opens.</label>
+        <div class="gsrow">
+          <input type="text" id="gs-url" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off" spellcheck="false">
+          <button type="submit" class="primary" id="gs-connect">Connect</button>
+        </div>
+        <div class="row">
+          <label class="check" for="gs-auto"><input type="checkbox" id="gs-auto" checked> Update automatically when the sheet changes</label>
+          <button type="button" id="gs-refresh" hidden>Refresh now</button>
+          <button type="button" id="gs-stop" hidden>Disconnect</button>
+        </div>
+        <p class="hint" id="gs-status" role="status"></p>
+      </form>
+
+      <h2>Assets</h2>
+      <div class="scroll">
+        <table id="assets">
+          <thead><tr><th>Name</th><th>Expected return</th><th>Volatility</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="row"><button type="button" id="clear">Start from scratch</button></div>
+
+      <form class="addform" id="addform" novalidate>
+        <h2>Add a stock</h2>
+        <div class="addgrid">
+          <label for="new-name">Name<input type="text" class="name" id="new-name" placeholder="e.g. Apple" autocomplete="off"></label>
+          <label for="new-er">Expected return<span class="unit"><input type="text" id="new-er" inputmode="decimal" placeholder="12"></span></label>
+          <label for="new-sd">Volatility<span class="unit"><input type="text" id="new-sd" inputmode="decimal" placeholder="25"></span></label>
+        </div>
+        <div id="new-corrs"></div>
+        <div class="row">
+          <button type="submit" class="primary" id="add">Add stock</button>
+          <span class="hint" id="add-msg" role="status"></span>
+        </div>
+      </form>
+
+      <h2>Correlations</h2>
+      <div class="scroll"><table class="corr" id="corr"></table></div>
+      <p class="hint">Edit the upper half; the lower half mirrors it. Each value is between −1 and +1.</p>
+
+      <h2>Settings</h2>
+      <div class="fields">
+        <label for="rf">Risk-free rate (blank = none)
+          <span class="unit"><input type="text" id="rf" inputmode="decimal"></span>
+        </label>
+        <label for="target">Target return (optional)
+          <span class="unit"><input type="text" id="target" inputmode="decimal"></span>
+        </label>
+      </div>
+      <label class="check" for="noshort"><input type="checkbox" id="noshort"> No short sales (every weight between 0% and 100%)</label>
+      <p class="status" id="status" role="status"></p>
+      <p class="info" id="info" role="status"></p>
+
+      <details>
+        <summary>File format for uploads</summary>
+        <p class="hint" style="margin-top:8px">One row per stock with its name, expected return and volatility, under a header row. Column order, extra columns and title rows above the table are fine. Returns can be 12%, 0.12 or 12.</p>
+        <div class="scroll"><table class="data fmt">
+          <tr><th>stock</th><th>expected_return</th><th>volatility</th><th>Stock A</th><th>Stock B</th><th>Stock C</th></tr>
+          <tr><td>Stock A</td><td>12%</td><td>20%</td><td>1</td><td>0.3</td><td>0.2</td></tr>
+          <tr><td>Stock B</td><td>8%</td><td>15%</td><td>0.3</td><td>1</td><td>0.5</td></tr>
+          <tr><td>Stock C</td><td>15%</td><td>25%</td><td>0.2</td><td>0.5</td><td>1</td></tr>
+          <tr><td>risk_free_rate</td><td>4%</td><td></td><td></td><td></td><td></td></tr>
+        </table></div>
+        <p class="hint">Correlations can be columns next to the table (as above), a separate table anywhere in the file or on another sheet, or one row per pair, like <code>Stock A, Stock B, 0.3</code>. Half the table is enough. The <code>risk_free_rate</code> row is optional.</p>
+        <div class="row"><button type="button" id="copy-template">Copy a CSV template</button><span class="hint" id="template-msg" role="status"></span></div>
+        <textarea id="template-text" hidden readonly rows="6">stock,expected_return,volatility,Stock A,Stock B,Stock C
+Stock A,12%,20%,1,0.3,0.2
+Stock B,8%,15%,0.3,1,0.5
+Stock C,15%,25%,0.2,0.5,1
+risk_free_rate,4%</textarea>
+      </details>
+      <details>
+        <summary>Formulas used</summary>
+        <div class="f">E[R_P]   = Σ xᵢ E[Rᵢ]
+Var(R_P) = Σᵢ Σⱼ xᵢ xⱼ Corr(Rᵢ,Rⱼ) SD(Rᵢ) SD(Rⱼ)
+SD(R_P)  = √Var(R_P)
+Sharpe   = (E[R_P] − r_f) / SD(R_P)
+Σ xᵢ = 1; a negative xᵢ is a short sale.</div>
+      </details>
+    </section>
+
+    <div class="stack">
+      <section class="panel chart" aria-label="Efficient frontier chart">
+        <h2>Expected return vs. volatility</h2>
+        <div id="chart"></div>
+        <div class="legend" id="legend"></div>
+      </section>
+
+      <section class="cards" id="cards" aria-label="Results"></section>
+
+      <section class="panel" id="frontier-panel">
+        <h2>Efficient frontier</h2>
+        <p class="hint">Each row is the lowest-volatility mix for that expected return. Read across: to expect this return, hold these weights, and you take on this volatility. Red numbers are short sales.</p>
+        <div class="scroll"><table class="data" id="frontier"></table></div>
+      </section>
+
+      <section class="panel" id="split-panel" hidden>
+        <h2>Every split of the two assets</h2>
+        <p class="hint">As on the slide: 100/0, 90/10, … 0/100. The highlighted row has the highest Sharpe ratio.</p>
+        <div class="scroll"><table class="data" id="splits"></table></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- examples ----------
+  const EXAMPLES = {
+    intel: {
+      assets: [{ name: "Intel", er: 0.30, sd: 0.20 }, { name: "Coca-Cola", er: 0.10, sd: 0.10 }],
+      corr: [[1, 0.12], [0.12, 1]], rf: 0.05, target: null, noShort: false
+    },
+    endow: {
+      assets: [
+        { name: "Fixed income", er: 0.04, sd: 0.10 },
+        { name: "Public equity", er: 0.08, sd: 0.15 },
+        { name: "Private equity", er: 0.15, sd: 0.25 }
+      ],
+      corr: [[1, 0.30, 0.20], [0.30, 1, 0.60], [0.20, 0.60, 1]], rf: null, target: 0.09, noShort: false
+    }
+  };
+  const MAX_ASSETS = 12;
+  const KEY = "portfolio-optimizer-state-v1";
+
+  let state = load() || clone(EXAMPLES.intel);
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY));
+      if (s && Array.isArray(s.assets) && Array.isArray(s.corr) && s.corr.length === s.assets.length) return s;
+    } catch (e) { /* storage unavailable */ }
+    return null;
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } }
+
+  // ---------- formatting ----------
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const pct = (x, d = 1) => { const v = (x * 100).toFixed(d); return (/^-0\.?0*$/.test(v) ? v.slice(1) : v) + "%"; };
+  const fmtIn = (x) => (x === null || x === undefined || isNaN(x)) ? "" : String(+(x * 100).toFixed(6));
+
+  // ---------- linear algebra ----------
+  function invert(A) {
+    const n = A.length;
+    const M = A.map((r, i) => r.concat(Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))));
+    for (let c = 0; c < n; c++) {
+      let p = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+      if (Math.abs(M[p][c]) < 1e-14) return null;
+      [M[c], M[p]] = [M[p], M[c]];
+      const v = M[c][c];
+      for (let j = 0; j < 2 * n; j++) M[c][j] /= v;
+      for (let r = 0; r < n; r++) {
+        if (r === c) continue;
+        const f = M[r][c];
+        if (f !== 0) for (let j = 0; j < 2 * n; j++) M[r][j] -= f * M[c][j];
+      }
+    }
+    return M.map((r) => r.slice(n));
+  }
+  const matVec = (A, v) => A.map((r) => r.reduce((s, a, j) => s + a * v[j], 0));
+  const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+  const sum = (a) => a.reduce((s, x) => s + x, 0);
+
+  function isPSD(C) {
+    const n = C.length, L = Array.from({ length: n }, () => new Array(n).fill(0));
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j <= i; j++) {
+        let s = C[i][j];
+        for (let k = 0; k < j; k++) s -= L[i][k] * L[j][k];
+        if (i === j) {
+          if (s < -1e-9) return false;
+          L[i][i] = Math.sqrt(Math.max(s, 0));
+        } else {
+          L[i][j] = L[j][j] > 1e-12 ? s / L[j][j] : 0;
+        }
+      }
+    }
+    return true;
+  }
+
+  // ---------- the optimizer ----------
+  // Exact answers: with short sales, closed forms on all assets. Without, the
+  // optimum uses some subset of assets with the closed form on that subset,
+  // so we try every subset and keep the best one whose weights are all >= 0.
+  function makeSolver(mu, cov, noShort) {
+    const n = mu.length, full = (1 << n) - 1, sets = [];
+    const masks = noShort ? Array.from({ length: full }, (_, i) => i + 1) : [full];
+    for (const mask of masks) {
+      const idx = [];
+      for (let i = 0; i < n; i++) if (mask & (1 << i)) idx.push(i);
+      const S = idx.map((i) => idx.map((j) => cov[i][j]));
+      let inv = invert(S);
+      if (!inv) inv = invert(S.map((r, i) => r.map((v, j) => v + (i === j ? 1e-10 : 0))));
+      if (!inv) continue;
+      const mS = idx.map((i) => mu[i]);
+      const invOne = matVec(inv, idx.map(() => 1));
+      const invMu = matVec(inv, mS);
+      sets.push({ idx, mS, invOne, invMu, a: sum(invOne), b: sum(invMu), c: dot(mS, invMu) });
+    }
+    const expand = (s, wS) => { const w = new Array(n).fill(0); s.idx.forEach((i, k) => { w[i] = wS[k]; }); return w; };
+    const ok = (wS) => !noShort || wS.every((x) => x >= -1e-9);
+    const clean = (w) => {
+      if (!noShort) return w;
+      const c = w.map((x) => Math.max(0, x)), t = sum(c);
+      return c.map((x) => x / t);
+    };
+    function stats(w, rf) {
+      const er = dot(w, mu), v = dot(w, matVec(cov, w)), sd = Math.sqrt(Math.max(v, 0));
+      return { w, er, sd, sharpe: rf !== null && sd > 1e-12 ? (er - rf) / sd : null };
+    }
+    return {
+      stats,
+      minVol(rf) {
+        let best = null;
+        for (const s of sets) {
+          if (Math.abs(s.a) < 1e-14) continue;
+          const wS = s.invOne.map((x) => x / s.a);
+          if (!ok(wS)) continue;
+          const p = stats(clean(expand(s, wS)), rf);
+          if (!best || p.sd < best.sd - 1e-12) best = p;
+        }
+        return best;
+      },
+      tangency(rf) {
+        let best = null;
+        for (const s of sets) {
+          let wS = s.invMu.map((x, k) => x - rf * s.invOne[k]);
+          const t = sum(wS);
+          if (t <= 1e-12) continue;
+          wS = wS.map((x) => x / t);
+          if (!ok(wS)) continue;
+          const p = stats(clean(expand(s, wS)), rf);
+          if (p.er <= rf + 1e-12 || p.sharpe === null) continue;
+          if (!best || p.sharpe > best.sharpe + 1e-12) best = p;
+        }
+        return best;
+      },
+      target(t, rf) {
+        let best = null;
+        for (const s of sets) {
+          let wS;
+          const d = s.a * s.c - s.b * s.b;
+          if (s.idx.length === 1 || Math.abs(d) < 1e-12 * Math.max(1, Math.abs(s.a * s.c))) {
+            if (Math.abs(s.mS[0] - t) > 1e-9 || Math.abs(s.a) < 1e-14) continue;
+            wS = s.invOne.map((x) => x / s.a);
+          } else {
+            const lam = (s.c - s.b * t) / d, gam = (s.a * t - s.b) / d;
+            wS = s.invOne.map((x, k) => lam * x + gam * s.invMu[k]);
+          }
+          if (!ok(wS)) continue;
+          const p = stats(clean(expand(s, wS)), rf);
+          if (Math.abs(p.er - t) > 1e-6) continue;
+          if (!best || p.sd < best.sd - 1e-12) best = p;
+        }
+        return best;
+      }
+    };
+  }
+
+  // ---------- inputs ----------
+  function renderInputs() {
+    const tb = $("assets").querySelector("tbody");
+    tb.innerHTML = state.assets.map((a, i) => `
+      <tr>
+        <td><input type="text" class="name" id="name-${i}" value="${esc(a.name)}" aria-label="Name of asset ${i + 1}"></td>
+        <td><span class="unit"><input type="text" inputmode="decimal" id="er-${i}" value="${fmtIn(a.er)}" aria-label="Expected return of ${esc(a.name)}"></span></td>
+        <td><span class="unit"><input type="text" inputmode="decimal" id="sd-${i}" value="${fmtIn(a.sd)}" aria-label="Volatility of ${esc(a.name)}"></span></td>
+        <td><button type="button" class="x" data-remove="${i}" aria-label="Remove ${esc(a.name)}">×</button></td>
+      </tr>`).join("") || `<tr><td colspan="4" class="hint">No stocks yet. Add them with the form below.</td></tr>`;
+    renderCorr();
+    renderAddForm();
+    $("rf").value = fmtIn(state.rf);
+    $("target").value = fmtIn(state.target);
+    $("noshort").checked = !!state.noShort;
+  }
+
+  function renderAddForm() {
+    const full = state.assets.length >= MAX_ASSETS;
+    $("add").disabled = full;
+    $("new-corrs").innerHTML = state.assets.length
+      ? `<p class="newcorr-title">Correlation with each stock already in the list (−1 to +1; blank counts as 0)</p>
+         <div class="newcorr">${state.assets.map((a, i) => `
+           <label for="new-corr-${i}">${esc(short(a.name))}<input type="text" inputmode="decimal" id="new-corr-${i}" placeholder="0"></label>`).join("")}</div>`
+      : "";
+    if (full) $("add-msg").textContent = `This page handles up to ${MAX_ASSETS} stocks.`;
+  }
+
+  function short(s) { return s.length > 12 ? s.slice(0, 11) + "…" : s; }
+
+  function renderCorr() {
+    const n = state.assets.length;
+    let h = "<thead><tr><th></th>" + state.assets.map((a, j) => `<th data-col="${j}">${esc(short(a.name))}</th>`).join("") + "</tr></thead><tbody>";
+    for (let i = 0; i < n; i++) {
+      h += `<tr><th class="rowh" data-row="${i}" title="${esc(state.assets[i].name)}">${esc(short(state.assets[i].name))}</th>`;
+      for (let j = 0; j < n; j++) {
+        if (i === j) h += `<td class="diag">1</td>`;
+        else if (j > i) h += `<td><input type="text" inputmode="decimal" id="corr-${i}-${j}" value="${state.corr[i][j]}" aria-label="Correlation of ${esc(state.assets[i].name)} and ${esc(state.assets[j].name)}"></td>`;
+        else h += `<td class="mirror" id="mir-${i}-${j}">${state.corr[i][j]}</td>`;
+      }
+      h += "</tr>";
+    }
+    $("corr").innerHTML = h + "</tbody>";
+  }
+
+  document.addEventListener("input", (e) => {
+    const id = e.target.id || "";
+    let m;
+    if ((m = id.match(/^name-(\d+)$/))) {
+      const i = +m[1];
+      state.assets[i].name = e.target.value;
+      document.querySelectorAll(`[data-col="${i}"], [data-row="${i}"]`).forEach((el) => { el.textContent = short(e.target.value); });
+    } else if ((m = id.match(/^(er|sd)-(\d+)$/))) {
+      const v = parseFloat(e.target.value);
+      state.assets[+m[2]][m[1]] = isNaN(v) ? NaN : v / 100;
+    } else if ((m = id.match(/^corr-(\d+)-(\d+)$/))) {
+      const i = +m[1], j = +m[2], v = parseFloat(e.target.value);
+      state.corr[i][j] = state.corr[j][i] = isNaN(v) ? NaN : v;
+      const mir = $(`mir-${j}-${i}`);
+      if (mir) mir.textContent = isNaN(v) ? "–" : v;
+    } else if (id === "rf" || id === "target") {
+      const v = parseFloat(e.target.value);
+      state[id] = isNaN(v) ? null : v / 100;
+    } else if (id === "noshort") {
+      state.noShort = e.target.checked;
+    } else return;
+    compute();
+  });
+  document.addEventListener("change", (e) => { if (e.target.id === "noshort") { state.noShort = e.target.checked; compute(); } });
+
+  $("assets").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-remove]");
+    if (!b) return;
+    const i = +b.dataset.remove;
+    state.assets.splice(i, 1);
+    state.corr.splice(i, 1);
+    state.corr.forEach((r) => r.splice(i, 1));
+    renderInputs(); compute();
+  });
+  $("addform").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (state.assets.length >= MAX_ASSETS) return;
+    const msg = $("add-msg");
+    document.querySelectorAll("#addform input.bad").forEach((el) => el.classList.remove("bad"));
+    const name = $("new-name").value.trim() || "Stock " + (state.assets.length + 1);
+    const er = parseFloat($("new-er").value), sd = parseFloat($("new-sd").value);
+    const errs = [];
+    if (isNaN(er)) { errs.push("Enter an expected return."); $("new-er").classList.add("bad"); }
+    if (isNaN(sd) || sd <= 0) { errs.push("Enter a volatility above 0."); $("new-sd").classList.add("bad"); }
+    const corrs = state.assets.map((_, i) => {
+      const el = $(`new-corr-${i}`), raw = el.value.trim();
+      const v = raw === "" ? 0 : parseFloat(raw);
+      if (isNaN(v) || v < -1 || v > 1) { el.classList.add("bad"); errs.push("Correlations must be between −1 and +1."); }
+      return v;
+    });
+    if (errs.length) { msg.textContent = [...new Set(errs)].join(" "); return; }
+    state.assets.push({ name, er: er / 100, sd: sd / 100 });
+    state.corr.forEach((r, i) => r.push(corrs[i]));
+    state.corr.push([...corrs, 1]);
+    ["new-name", "new-er", "new-sd"].forEach((id) => { $(id).value = ""; });
+    renderInputs(); compute();
+    msg.textContent = `Added ${name}.`;
+    $("new-name").focus();
+  });
+  $("clear").addEventListener("click", () => {
+    state = { assets: [], corr: [], rf: state.rf, target: null, noShort: state.noShort };
+    $("add-msg").textContent = "";
+    renderInputs(); compute();
+    $("new-name").focus();
+  });
+  $("ex-intel").addEventListener("click", () => { state = clone(EXAMPLES.intel); renderInputs(); compute(); });
+  $("ex-endow").addEventListener("click", () => { state = clone(EXAMPLES.endow); renderInputs(); compute(); });
+
+  // ---------- file upload ----------
+  // The reader looks for what it needs instead of fixed positions:
+  // headers in any row and any column order, a correlation matrix anywhere
+  // (same sheet or another sheet), pairwise correlations, and units in
+  // percent or decimals. It reports what it read and names anything missing.
+  const norm = (s) => String(s === null || s === undefined ? "" : s).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const blank = (c) => c === null || c === undefined || String(c).trim() === "";
+  const RET_RE = /\b(expected|exp|mean|average|avg|return|returns|ret|mu|e r)\b/;
+  const VOL_RE = /\b(vol|volatility|std|stdev|sd|sigma|deviation|risk)\b/;
+  const NAME_RE = /\b(stock|stocks|name|asset|assets|ticker|security|company|symbol|class|fund|investment)\b/;
+  const RF_RE = /^(risk free( rate)?( of return)?|riskfree( rate)?|rf|r f|t ?bills?( rate)?|treasury( rate)?)$/;
+  const CORR_RE = /^(correlation|corr|rho)$/;
+
+  function cellNum(c) {
+    if (typeof c === "number") return isFinite(c) ? { v: c, pct: false } : null;
+    if (blank(c)) return null;
+    let s = String(c).trim().replace(/[\s,]/g, "").replace(/[−–]/g, "-");
+    let pct = false;
+    if (s.endsWith("%")) { pct = true; s = s.slice(0, -1); }
+    if (!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s)) return null;
+    return { v: parseFloat(s), pct };
+  }
+
+  function parseDelimited(text) {
+    const first = text.split(/\r?\n/).find((l) => l.trim()) || "";
+    const count = (ch) => first.split(ch).length - 1;
+    const sep = count("\t") > count(",") && count("\t") >= count(";") ? "\t" : count(";") > count(",") ? ";" : ",";
+    const rows = []; let row = [], cell = "", q = false;
+    const push = () => { row.push(sep !== "," && /^-?\d+,\d+%?$/.test(cell.trim()) ? cell.replace(",", ".") : cell); cell = ""; };
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) {
+        if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+        else if (ch === '"') q = false;
+        else cell += ch;
+      } else if (ch === '"') q = true;
+      else if (ch === sep) push();
+      else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+        push(); rows.push(row); row = [];
+      } else cell += ch;
+    }
+    if (cell !== "" || row.length) { push(); rows.push(row); }
+    if (rows.length && typeof rows[0][0] === "string") rows[0][0] = rows[0][0].replace(/^﻿/, "");
+    return rows;
+  }
+
+  function findTable(rows) {
+    // 1. A header row with a return column and a volatility column, any order
+    for (let r = 0; r < Math.min(rows.length, 30); r++) {
+      const cells = rows[r] || [];
+      if (cells.some((c) => typeof c === "number")) continue;
+      let er = -1, sd = -1, nm = -1;
+      cells.forEach((c, j) => {
+        const t = norm(c);
+        if (!t) return;
+        if (VOL_RE.test(t) && !/risk free/.test(t)) { if (sd < 0) sd = j; }
+        else if (RET_RE.test(t)) { if (er < 0) er = j; }
+        else if (NAME_RE.test(t) && nm < 0) nm = j;
+      });
+      if (er >= 0 && sd >= 0) {
+        if (nm < 0) {
+          // the first column (other than the two numbers) that holds text below the header
+          for (let j = 0; j < 50 && nm < 0; j++) {
+            if (j === er || j === sd) continue;
+            if (rows.slice(r + 1, r + 6).some((x) => x && !blank(x[j]) && !cellNum(x[j]))) nm = j;
+          }
+        }
+        if (nm >= 0) return { header: r, nm, er, sd, guessed: false };
+      }
+    }
+    // 2. No headers: assume name, expected return, volatility in the first three columns
+    for (let r = 0; r < Math.min(rows.length, 30); r++) {
+      const x = rows[r] || [];
+      if (!blank(x[0]) && !cellNum(x[0]) && cellNum(x[1]) && cellNum(x[2])) return { header: r - 1, nm: 0, er: 1, sd: 2, guessed: true };
+    }
+    return null;
+  }
+
+  function readWorkbook(sheets, fileName) {
+    const notes = [];
+    let table = null, main = null;
+    for (const s of sheets) { table = findTable(s.rows); if (table) { main = s; break; } }
+    if (!table) throw new Error("Couldn't find the stocks. Put a header row with columns for the name, the expected return and the volatility (e.g. 'stock, expected_return, volatility'), one stock per row below it.");
+    if (table.guessed) notes.push("No headers found, so columns A, B, C were read as name, expected return, volatility.");
+
+    // Stocks: rows under the header until a blank row or a repeated name
+    const found = [];
+    const seen = new Set();
+    for (let r = table.header + 1; r < main.rows.length; r++) {
+      const x = main.rows[r] || [];
+      const label = blank(x[table.nm]) ? "" : String(x[table.nm]).trim();
+      const er = cellNum(x[table.er]), sd = cellNum(x[table.sd]);
+      if (!label && !er && !sd) { if (found.length) break; continue; }
+      const key = norm(label);
+      if (RF_RE.test(key) || CORR_RE.test(key) || /^corr/.test(key)) continue;
+      if (seen.has(key)) break;
+      if (!label || !er || !sd) {
+        if (label && (er || sd)) throw new Error(`Row ${r + 1} (${label}) is missing its ${er ? "volatility" : "expected return"}.`);
+        continue;
+      }
+      seen.add(key);
+      found.push({ name: label, er, sd });
+    }
+    const n = found.length;
+    if (n < 2) throw new Error(`Found ${n} stock${n === 1 ? "" : "s"}; at least 2 are needed.`);
+    if (n > MAX_ASSETS) throw new Error(`Found ${n} stocks; this page handles up to ${MAX_ASSETS}.`);
+
+    // Units, decided per column: a % sign, or any plain number above 1, means percents
+    const unit = (key) => found.some((a) => !a[key].pct && Math.abs(a[key].v) > 1);
+    const erPct = unit("er"), sdPct = unit("sd");
+    const conv = (c, inPct) => (c.pct || inPct ? c.v / 100 : c.v);
+    const assets = found.map((a) => ({ name: a.name, er: conv(a.er, erPct), sd: conv(a.sd, sdPct) }));
+    notes.push(`Read ${n} stocks from ${fileName}` + (erPct || sdPct ? " (plain numbers like 30 read as 30%)." : "."));
+    if (assets.some((a) => a.sd <= 0)) throw new Error("Every volatility must be above 0.");
+
+    // Correlations
+    const names = assets.map((a) => norm(a.name));
+    const idxOf = (c) => { const t = norm(c); return t ? names.indexOf(t) : -1; };
+    const C = assets.map((_, i) => assets.map((_, j) => (i === j ? 1 : null)));
+    const conflicts = [];
+    const put = (i, j, c) => {
+      if (i === j || i < 0 || j < 0 || !c) return;
+      const v = c.pct ? c.v / 100 : c.v;
+      if (v < -1 || v > 1) throw new Error(`The correlation of ${assets[i].name} and ${assets[j].name} is ${c.v}; it must be between −1 and +1.`);
+      if (C[i][j] !== null && Math.abs(C[i][j] - v) > 1e-9) conflicts.push(`${assets[i].name} / ${assets[j].name}`);
+      C[i][j] = v;
+    };
+    const nameHits = (text) => {
+      const t = " " + norm(text) + " ";
+      return names.map((nm, i) => (nm && t.includes(" " + nm + " ") ? i : -1)).filter((i) => i >= 0);
+    };
+    let rf = null;
+    for (const s of sheets) {
+      s.rows.forEach((x, r) => {
+        x = x || [];
+        const nums = x.map(cellNum);
+        // a matrix header: two or more stock names and no numbers
+        const cols = [];
+        x.forEach((c, j) => { const k = idxOf(c); if (k >= 0) cols.push([j, k]); });
+        if (cols.length >= 2 && !nums.some(Boolean)) {
+          for (let rr = r + 1; rr < s.rows.length; rr++) {
+            const y = s.rows[rr] || [];
+            let row = -1;
+            for (let j = 0; j < y.length && row < 0; j++) if (!cols.some(([cj]) => cj === j)) row = idxOf(y[j]);
+            if (row < 0) continue;
+            cols.forEach(([j, k]) => put(row, k, cellNum(y[j])));
+          }
+          return;
+        }
+        // a pair: two stock names (in cells or inside a label like "Corr(A, B)") and a number
+        const firstNum = nums.findIndex(Boolean);
+        if (firstNum >= 0) {
+          const inCells = x.map(idxOf).filter((k) => k >= 0);
+          const label = x.slice(0, firstNum).map((c) => (blank(c) ? "" : String(c))).join(" ");
+          const pair = inCells.length === 2 ? inCells : nameHits(label);
+          if (pair.length === 2 && pair[0] !== pair[1] && nums.filter(Boolean).length === 1) { put(pair[0], pair[1], nums[firstNum]); put(pair[1], pair[0], nums[firstNum]); return; }
+        }
+        // labelled single values: risk-free rate, or one correlation for two stocks
+        x.forEach((c, j) => {
+          const t = norm(c);
+          if (!t) return;
+          const v = nums.slice(j + 1).find(Boolean);
+          if (!v) return;
+          if (RF_RE.test(t) && rf === null) rf = v.pct || erPct || Math.abs(v.v) > 1 ? v.v / 100 : v.v;
+          else if (CORR_RE.test(t) && n === 2) { put(0, 1, v); put(1, 0, v); }
+        });
+      });
+    }
+    if (conflicts.length) throw new Error(`Two different correlations were given for ${conflicts[0]}. Keep one.`);
+    const missing = [];
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      if (C[i][j] === null) C[i][j] = C[j][i];
+      if (C[j][i] === null) C[j][i] = C[i][j];
+      if (C[i][j] === null) missing.push(`${assets[i].name} and ${assets[j].name}`);
+    }
+    if (missing.length) {
+      throw new Error(`Missing the correlation between ${missing.slice(0, 3).join("; ")}${missing.length > 3 ? ` and ${missing.length - 3} more pair(s)` : ""}. Add a correlation table with the stock names as column headers, or rows like 'Intel, Coca-Cola, 0.12'.`);
+    }
+    if (rf !== null) notes.push(`Risk-free rate ${pct(rf)}.`);
+    else if (state.rf !== null) notes.push(`No risk-free rate in the file, so it stays at ${pct(state.rf)}.`);
+    notes.push("Check the numbers on the left before using the results.");
+    return { state: { assets, corr: C, rf: rf !== null ? rf : state.rf, target: null, noShort: state.noShort }, notes };
+  }
+
+  $("file").addEventListener("change", (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const isText = /\.(csv|txt|tsv)$/i.test(f.name);
+    const reader = new FileReader();
+    reader.onload = () => {
+      $("info").textContent = "";
+      try {
+        let sheets;
+        if (isText) sheets = [{ name: f.name, rows: parseDelimited(String(reader.result)) }];
+        else {
+          if (typeof XLSX === "undefined") throw new Error("The Excel reader didn't load. Save the sheet as .csv and upload that instead.");
+          const wb = XLSX.read(reader.result, { type: "array" });
+          sheets = wb.SheetNames.map((nm) => ({ name: nm, rows: XLSX.utils.sheet_to_json(wb.Sheets[nm], { header: 1, raw: true, defval: null }) }));
+        }
+        const out = readWorkbook(sheets, f.name);
+        state = out.state;
+        renderInputs(); compute();
+        $("info").textContent = out.notes.join(" ");
+      } catch (err) {
+        $("status").textContent = "Couldn't load " + f.name + ": " + err.message;
+      }
+      e.target.value = "";
+    };
+    if (isText) reader.readAsText(f); else reader.readAsArrayBuffer(f);
+  });
+
+  // ---------- live Google Sheet ----------
+  // Reads the tab the link points to as CSV, through Google's public
+  // query endpoint, and checks it again every 30 seconds. The page only
+  // redraws when the sheet's contents have actually changed.
+  const GS_KEY = "portfolio-optimizer-gsheet-v1";
+  const GS_EVERY_MS = 30000;
+  const gs = { url: null, csvUrl: null, last: null, timer: null, busy: false };
+
+  function sheetCsvUrl(link) {
+    const s = String(link).trim();
+    const gidM = s.match(/[#&?]gid=(\d+)/);
+    const gid = gidM ? gidM[1] : "0";
+    let m = s.match(/docs\.google\.com\/spreadsheets\/d\/e\/([\w-]+)/);
+    if (m) return `https://docs.google.com/spreadsheets/d/e/${m[1]}/pub?output=csv&gid=${gid}`;
+    m = s.match(/docs\.google\.com\/spreadsheets\/d\/([\w-]+)/);
+    if (m) return `https://docs.google.com/spreadsheets/d/${m[1]}/gviz/tq?tqx=out:csv&headers=0&gid=${gid}`;
+    return null;
+  }
+
+  function gsSay(text, kind) {
+    const el = $("gs-status");
+    el.textContent = text;
+    el.className = "hint" + (kind ? " " + kind : "");
+  }
+
+  function gsButtons(on) {
+    $("gs-refresh").hidden = !on;
+    $("gs-stop").hidden = !on;
+    $("gs-connect").textContent = on ? "Reconnect" : "Connect";
+  }
+
+  function gsSchedule() {
+    clearInterval(gs.timer);
+    gs.timer = null;
+    if (gs.csvUrl && $("gs-auto").checked) gs.timer = setInterval(() => gsFetch(false), GS_EVERY_MS);
+  }
+
+  async function gsFetch(first) {
+    if (!gs.csvUrl || gs.busy) return;
+    gs.busy = true;
+    try {
+      const sep = gs.csvUrl.includes("?") ? "&" : "?";
+      const res = await fetch(gs.csvUrl + sep + "_=" + Date.now(), { cache: "no-store" });
+      const text = await res.text();
+      if (!res.ok || /^\s*</.test(text)) {
+        throw new Error(res.status === 404 ? "the sheet wasn't found. Check the link." : "Google didn't share the sheet. In Google Sheets, set Share to \"Anyone with the link can view\".");
+      }
+      const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+      if (text === gs.last) {
+        gsSay(`Connected. No changes as of ${time}.` + ($("gs-auto").checked ? " Checking every 30 seconds." : ""), "live");
+        return;
+      }
+      const out = readWorkbook([{ name: "Google Sheet", rows: parseDelimited(text) }], "the Google Sheet");
+      const keepTarget = state.target;
+      state = out.state;
+      if (!first) state.target = keepTarget;
+      gs.last = text;
+      renderInputs(); compute();
+      $("info").textContent = out.notes.join(" ");
+      gsSay((first ? "Connected" : "Updated from the sheet") + ` at ${time}.` + ($("gs-auto").checked ? " Checking for changes every 30 seconds." : ""), "live");
+    } catch (err) {
+      const msg = err instanceof TypeError
+        ? "Couldn't reach Google Sheets. Check your internet connection."
+        : err.message;
+      gsSay("Couldn't read the sheet: " + msg, "err");
+    } finally {
+      gs.busy = false;
+    }
+  }
+
+  function gsConnect(link) {
+    const csvUrl = sheetCsvUrl(link);
+    if (!csvUrl) { gsSay("That doesn't look like a Google Sheets link. Copy it from the browser's address bar while the sheet is open.", "err"); return; }
+    gs.url = link; gs.csvUrl = csvUrl; gs.last = null;
+    try { localStorage.setItem(GS_KEY, JSON.stringify({ url: link, auto: $("gs-auto").checked })); } catch (e) { /* ignore */ }
+    gsButtons(true);
+    gsSay("Connecting…");
+    gsFetch(true);
+    gsSchedule();
+  }
+
+  $("gs-form").addEventListener("submit", (e) => { e.preventDefault(); gsConnect($("gs-url").value); });
+  $("gs-refresh").addEventListener("click", () => gsFetch(false));
+  $("gs-auto").addEventListener("change", () => {
+    gsSchedule();
+    try { const s = JSON.parse(localStorage.getItem(GS_KEY) || "null"); if (s) { s.auto = $("gs-auto").checked; localStorage.setItem(GS_KEY, JSON.stringify(s)); } } catch (e) { /* ignore */ }
+    if (gs.csvUrl) gsFetch(false);
+  });
+  $("gs-stop").addEventListener("click", () => {
+    clearInterval(gs.timer);
+    Object.assign(gs, { url: null, csvUrl: null, last: null, timer: null });
+    try { localStorage.removeItem(GS_KEY); } catch (e) { /* ignore */ }
+    gsButtons(false);
+    gsSay("Disconnected. The numbers on the page stay as they are.");
+  });
+  // Check again as soon as the person comes back to this tab
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && gs.csvUrl && $("gs-auto").checked) gsFetch(false); });
+  // Reconnect to the last sheet on reload
+  try {
+    const saved = JSON.parse(localStorage.getItem(GS_KEY) || "null");
+    if (saved && saved.url) {
+      $("gs-url").value = saved.url;
+      $("gs-auto").checked = saved.auto !== false;
+      setTimeout(() => gsConnect(saved.url), 0);
+    }
+  } catch (e) { /* ignore */ }
+
+  const TEMPLATE = "stock,expected_return,volatility,Stock A,Stock B,Stock C\nStock A,12%,20%,1,0.3,0.2\nStock B,8%,15%,0.3,1,0.5\nStock C,15%,25%,0.2,0.5,1\nrisk_free_rate,4%\n";
+  $("copy-template").addEventListener("click", () => {
+    const done = () => { $("template-msg").textContent = "Copied. Paste it into Excel or a text file and replace the example numbers."; };
+    const fallback = () => { const t = $("template-text"); t.hidden = false; t.focus(); t.select(); $("template-msg").textContent = "Select and copy the text below."; };
+    try { navigator.clipboard.writeText(TEMPLATE).then(done, fallback); } catch (err) { fallback(); }
+  });
+  // ---------- compute and render ----------
+  function validate() {
+    const n = state.assets.length;
+    document.querySelectorAll("input.bad").forEach((el) => el.classList.remove("bad"));
+    const errs = [];
+    state.assets.forEach((a, i) => {
+      if (!isFinite(a.er)) { errs.push(`Enter an expected return for ${a.name}.`); $(`er-${i}`) && $(`er-${i}`).classList.add("bad"); }
+      if (!isFinite(a.sd) || a.sd <= 0) { errs.push(`${a.name}'s volatility must be above 0.`); $(`sd-${i}`) && $(`sd-${i}`).classList.add("bad"); }
+    });
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const v = state.corr[i][j];
+      if (!isFinite(v) || v < -1 || v > 1) { errs.push("Correlations must be between −1 and +1."); $(`corr-${i}-${j}`) && $(`corr-${i}-${j}`).classList.add("bad"); }
+    }
+    if (!errs.length && !isPSD(state.corr)) errs.push("These correlations can't all be true at once. Check the numbers.");
+    return [...new Set(errs)];
+  }
+
+  function compute() {
+    save();
+    const errs = validate();
+    $("status").textContent = errs.join(" ");
+    if (errs.length) return;
+    if (state.assets.length < 2) {
+      const need = 2 - state.assets.length;
+      $("chart").innerHTML = `<p class="hint">Add ${need} more stock${need > 1 ? "s" : ""} to see the frontier. A portfolio needs at least two.</p>`;
+      $("legend").innerHTML = "";
+      $("cards").innerHTML = "";
+      $("frontier").innerHTML = "";
+      $("split-panel").hidden = true;
+      return;
+    }
+
+    const names = state.assets.map((a) => a.name);
+    const mu = state.assets.map((a) => a.er);
+    const sd = state.assets.map((a) => a.sd);
+    const cov = state.corr.map((r, i) => r.map((c, j) => c * sd[i] * sd[j]));
+    const rf = state.rf, noShort = !!state.noShort;
+    const S = makeSolver(mu, cov, noShort);
+
+    const mv = S.minVol(rf);
+    if (!mv) { $("status").textContent = "Couldn't find a portfolio with these inputs."; return; }
+    const tg = rf !== null ? S.tangency(rf) : null;
+    const tp = state.target !== null ? S.target(state.target, rf) : null;
+
+    const maxMu = Math.max(...mu), minMu = Math.min(...mu);
+    let low, top;
+    if (noShort) { low = minMu; top = maxMu; }
+    else {
+      const span = Math.max(maxMu - mv.er, 0.01);
+      top = Math.max(maxMu + 0.35 * span, tg ? tg.er * 1.04 : -Infinity, tp ? tp.er : -Infinity);
+      low = mv.er - 0.6 * (top - mv.er);
+    }
+    const curve = [];
+    for (let k = 0; k <= 160; k++) {
+      const t = low + (top - low) * k / 160;
+      const p = S.target(t, rf);
+      if (p) curve.push(p);
+    }
+    curve.push(mv);
+    curve.sort((a, b) => a.er - b.er);
+
+    drawChart({ names, mu, sd, rf, mv, tg, tp, curve });
+    drawCards({ names, rf, mv, tg, tp, noShort });
+    drawFrontier({ names, rf, S, mv, maxMu });
+    drawSplits({ names, rf, S });
+  }
+
+  // ---------- chart ----------
+  function niceStep(range, count) {
+    const raw = range / count, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * mag;
+  }
+
+  function drawChart({ names, mu, sd, rf, mv, tg, tp, curve }) {
+    const W = 680, H = 420, L = 56, R = 18, T = 16, B = 46;
+    let xmax = Math.max(...sd, ...curve.map((p) => p.sd)) * 1.08;
+    xmax = Math.min(xmax, Math.max(...sd) * 3);
+    const ys = [...mu, ...curve.filter((p) => p.sd <= xmax).map((p) => p.er)];
+    if (rf !== null) ys.push(rf);
+    if (tg) ys.push(tg.er);
+    let ymin = Math.min(0, ...ys), ymax = Math.max(...ys);
+    const pad = (ymax - ymin) * 0.08 || 0.01;
+    ymax += pad; if (ymin < 0) ymin -= pad;
+    const xs = niceStep(xmax, 6), ystep = niceStep(ymax - ymin, 6);
+    xmax = Math.ceil(xmax / xs) * xs;
+    ymin = Math.floor(ymin / ystep) * ystep; ymax = Math.ceil(ymax / ystep) * ystep;
+    const X = (v) => L + (v / xmax) * (W - L - R);
+    const Y = (v) => T + (1 - (v - ymin) / (ymax - ymin)) * (H - T - B);
+    const dec = (st) => (st * 100 < 1 ? 1 : 0);
+
+    let g = "";
+    for (let v = 0; v <= xmax + 1e-12; v += xs) g += `<line class="grid" x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${H - B}"/><text x="${X(v)}" y="${H - B + 16}" text-anchor="middle">${(v * 100).toFixed(dec(xs))}%</text>`;
+    for (let v = ymin; v <= ymax + 1e-12; v += ystep) g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${(v * 100).toFixed(dec(ystep))}%</text>`;
+    g += `<line class="axis" x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}"/><line class="axis" x1="${L}" x2="${L}" y1="${T}" y2="${H - B}"/>`;
+    g += `<text x="${(L + W - R) / 2}" y="${H - 8}" text-anchor="middle">Volatility (standard deviation)</text>`;
+    g += `<text transform="translate(14 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle">Expected return</text>`;
+
+    const vis = curve.filter((p) => p.sd <= xmax && p.er >= ymin && p.er <= ymax);
+    const path = (pts) => pts.map((p, i) => `${i ? "L" : "M"}${X(p.sd).toFixed(1)},${Y(p.er).toFixed(1)}`).join("");
+    const eff = vis.filter((p) => p.er >= mv.er - 1e-9), ineff = vis.filter((p) => p.er <= mv.er + 1e-9);
+    let body = "";
+    if (ineff.length > 1) body += `<path class="ineff" d="${path(ineff)}"/>`;
+    if (eff.length > 1) body += `<path class="eff" d="${path(eff)}"/>`;
+    if (tg && rf !== null) {
+      const x2 = xmax, y2 = rf + tg.sharpe * x2;
+      let ex = x2, ey = y2;
+      if (y2 > ymax) { ex = (ymax - rf) / tg.sharpe; ey = ymax; }
+      body += `<path class="cml" d="M${X(0)},${Y(rf)}L${X(ex)},${Y(ey)}"/>`;
+      body += `<circle class="rfpt" cx="${X(0)}" cy="${Y(rf)}" r="4"><title>Risk-free rate ${pct(rf)}</title></circle>`;
+    }
+    names.forEach((nm, i) => {
+      if (sd[i] > xmax) return;
+      const right = X(sd[i]) < W - R - 90;
+      body += `<circle class="asset" cx="${X(sd[i])}" cy="${Y(mu[i])}" r="4.5"><title>${esc(nm)}: ${pct(mu[i])} expected return, ${pct(sd[i])} volatility</title></circle>`;
+      body += `<text class="lbl" x="${X(sd[i]) + (right ? 8 : -8)}" y="${Y(mu[i]) + 4}" text-anchor="${right ? "start" : "end"}">${esc(short(nm))}</text>`;
+    });
+    body += `<circle class="mv" cx="${X(mv.sd)}" cy="${Y(mv.er)}" r="6"><title>Lowest volatility: ${pct(mv.er)}, ${pct(mv.sd)}</title></circle>`;
+    if (tg && tg.sd <= xmax) body += `<circle class="tg" cx="${X(tg.sd)}" cy="${Y(tg.er)}" r="6.5"><title>Tangency: ${pct(tg.er)}, ${pct(tg.sd)}, Sharpe ${tg.sharpe.toFixed(2)}</title></circle>`;
+    if (tp && tp.sd <= xmax) body += `<circle class="tp" cx="${X(tp.sd)}" cy="${Y(tp.er)}" r="8"><title>Target: ${pct(tp.er)}, ${pct(tp.sd)}</title></circle>`;
+
+    $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Efficient frontier: expected return against volatility">${g}<g>${body}</g></svg>`;
+
+    let lg = `<span><i class="sw line" style="background:var(--accent)"></i>Efficient frontier</span>`;
+    if (ineff.length > 1) lg += `<span><i class="sw line" style="background:var(--accent);opacity:.5"></i>Inefficient part</span>`;
+    lg += `<span><i class="sw" style="background:var(--ink)"></i>Assets</span><span><i class="sw" style="background:var(--warn)"></i>Lowest volatility</span>`;
+    if (tg) lg += `<span><i class="sw" style="background:var(--good)"></i>Tangency (best)</span><span><i class="sw line" style="background:var(--muted)"></i>T-bills + tangency</span>`;
+    if (tp) lg += `<span><i class="sw" style="border:2px solid var(--amber)"></i>Target</span>`;
+    $("legend").innerHTML = lg;
+  }
+
+  // ---------- result cards ----------
+  function bars(names, w) {
+    const lo = Math.min(0, ...w), hi = Math.max(1, ...w), span = hi - lo;
+    const pos = (v) => ((v - lo) / span) * 100;
+    return `<div class="bars">${names.map((nm, i) => {
+      const a = pos(Math.min(0, w[i])), b = pos(Math.max(0, w[i])), neg = w[i] < -1e-9;
+      return `<div class="bar"><span class="nm" title="${esc(nm)}">${esc(nm)}</span>
+        <span class="tr"><span class="fill${neg ? " neg" : ""}" style="left:${a}%;width:${Math.max(b - a, 0)}%"></span>${lo < 0 ? `<span class="zero" style="left:${pos(0)}%"></span>` : ""}</span>
+        <span class="val${neg ? " neg" : ""}">${pct(w[i])}</span></div>`;
+    }).join("")}</div>`;
+  }
+  function card(tag, color, p, note, names) {
+    return `<article class="card">
+      <span class="tag"><i class="sw" style="background:${color}"></i>${tag}</span>
+      <div class="big">
+        <div><b>${pct(p.er)}</b><small>Expected return</small></div>
+        <div><b>${pct(p.sd)}</b><small>Volatility</small></div>
+        ${p.sharpe !== null ? `<div><b>${p.sharpe.toFixed(2)}</b><small>Sharpe ratio</small></div>` : ""}
+      </div>
+      ${bars(names, p.w)}
+      ${note ? `<p>${note}</p>` : ""}
+    </article>`;
+  }
+  function drawCards({ names, rf, mv, tg, tp, noShort }) {
+    let h = "";
+    if (rf === null) {
+      h += `<article class="card"><span class="tag"><i class="sw" style="background:var(--good)"></i>Best portfolio</span><p>Add a risk-free rate to find it. Without one there is no single best portfolio: every point on the efficient frontier is a candidate, and the choice depends on how much risk you want.</p></article>`;
+    } else if (!tg) {
+      h += `<article class="card"><span class="tag"><i class="sw" style="background:var(--good)"></i>Best portfolio</span><p>${noShort
+        ? `No mix of these assets beats the risk-free rate (${pct(rf)}). Hold T-bills.`
+        : `No tangency portfolio: the risk-free rate (${pct(rf)}) is at or above the lowest-volatility portfolio's return (${pct(mv.er)}). With short sales the Sharpe ratio keeps rising up the frontier. Tick "No short sales" or check the rate.`}</p></article>`;
+    } else {
+      h += card("Best portfolio: tangency", "var(--good)", tg,
+        `The highest Sharpe ratio. To change your risk, change how much goes into this mix versus T-bills: E[R] = ${pct(rf)} + x · ${pct(tg.er - rf)}.`, names);
+    }
+    h += card("Lowest volatility", "var(--warn)", mv, "The least risky mix possible. Portfolios with a lower return than this are inefficient.", names);
+    if (state.target !== null) {
+      h += tp
+        ? card(`Target ${pct(state.target)}`, "var(--amber)", tp, tp.er < mv.er - 1e-9 ? "This target is below the lowest-volatility portfolio's return, so this mix is inefficient." : "The least risky way to reach the target return.", names)
+        : `<article class="card"><span class="tag"><i class="sw" style="background:var(--amber)"></i>Target ${pct(state.target)}</span><p>No mix reaches this return${noShort ? " without short sales" : ""}.</p></article>`;
+    }
+    $("cards").innerHTML = h;
+  }
+
+  // ---------- tables ----------
+  function drawFrontier({ names, rf, S, mv, maxMu }) {
+    const rows = [];
+    const steps = maxMu - mv.er > 1e-6 ? 7 : 0;
+    for (let k = 0; k <= steps; k++) {
+      const p = S.target(mv.er + (maxMu - mv.er) * k / (steps || 1), rf);
+      if (p) rows.push(p);
+    }
+    let h = `<thead><tr><th>E[R_P]</th><th>SD(R_P)</th>${rf !== null ? "<th>Sharpe</th>" : ""}${names.map((n) => `<th title="${esc(n)}">${esc(short(n))}</th>`).join("")}</tr></thead><tbody>`;
+    for (const p of rows) {
+      h += `<tr><td>${pct(p.er)}</td><td>${pct(p.sd)}</td>${rf !== null ? `<td>${p.sharpe.toFixed(2)}</td>` : ""}${p.w.map((w) => `<td class="${w < -1e-9 ? "neg" : ""}">${pct(w)}</td>`).join("")}</tr>`;
+    }
+    $("frontier").innerHTML = h + "</tbody>";
+  }
+
+  function drawSplits({ names, rf, S }) {
+    const panel = $("split-panel");
+    if (names.length !== 2) { panel.hidden = true; return; }
+    panel.hidden = false;
+    const rows = [];
+    for (let i = 10; i >= 0; i--) rows.push(S.stats([i / 10, 1 - i / 10], rf));
+    let best = -1;
+    if (rf !== null) rows.forEach((p, i) => { if (best < 0 || p.sharpe > rows[best].sharpe) best = i; });
+    let h = `<thead><tr><th>x ${esc(short(names[0]))}</th><th>x ${esc(short(names[1]))}</th><th>E[R_P]</th><th>SD(R_P)</th>${rf !== null ? "<th>Sharpe</th>" : ""}</tr></thead><tbody>`;
+    rows.forEach((p, i) => {
+      h += `<tr class="${i === best ? "hl" : ""}"><td>${pct(p.w[0], 0)}</td><td>${pct(p.w[1], 0)}</td><td>${pct(p.er)}</td><td>${pct(p.sd)}</td>${rf !== null ? `<td>${p.sharpe.toFixed(2)}</td>` : ""}</tr>`;
+    });
+    $("splits").innerHTML = h + "</tbody>";
+  }
+
+  renderInputs();
+  compute();
+})();
+</script>
+
+</body>
+</html>
